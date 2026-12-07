@@ -34,17 +34,24 @@ jobs:
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      # Поиск решения
       - name: Find solution
         shell: powershell
         run: |
-          $solution = Get-ChildItem -Path . `
-            -Filter *.sln -Recurse -File |
+          $solution = Get-ChildItem `
+            -Path "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45" `
+            -Filter *.sln `
+            -Recurse `
+            -File |
             Select-Object -First 1
 
           if (!$solution) {
-            throw "Solution file not found"
+            Write-Host "Available project files:"
+            Get-ChildItem "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45" `
+              -Recurse -Include *.sln,*.csproj
+            throw "ASP.NET solution not found"
           }
+
+          Write-Host "Found solution: $($solution.FullName)"
 
           "SOLUTION_PATH=$($solution.FullName)" |
             Out-File $env:GITHUB_ENV -Append
