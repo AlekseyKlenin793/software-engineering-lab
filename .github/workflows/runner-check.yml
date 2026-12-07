@@ -1,0 +1,26 @@
+name: Runner Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check-runner:
+    name: Check Self-hosted Runner
+    runs-on: [self-hosted, Windows, X64, lab-runner]
+
+    steps:
+      - name: Show runner information
+        shell: powershell
+        run: |
+          Write-Host "Runner is working!"
+          Write-Host "Computer: $env:COMPUTERNAME"
+          Write-Host "OS:"
+          Get-ComputerInfo |
+            Select-Object WindowsProductName,
+                          WindowsVersion,
+                          OsArchitecture
+
+      - name: Check PowerShell
+        shell: powershell
+        run: |
+          $PSVersionTable
