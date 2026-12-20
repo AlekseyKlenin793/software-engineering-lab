@@ -51,11 +51,23 @@ jobs:
       - name: NuGet Restore
         shell: powershell
         run: |
-          nuget restore "$env:SOLUTION_PATH"
+          $packagesDir = Join-Path $env:RUNNER_TEMP "nuget"
+
+          New-Item `
+            -ItemType Directory `
+            -Path $packagesDir `
+            -Force | Out-Null
+
+          nuget restore "$env:SOLUTION_PATH" `
+            -PackagesDirectory "$packagesDir" `
+            -NonInteractive
 
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+
+          "NUGET_PACKAGES_DIR=$packagesDir" |
+            Out-File $env:GITHUB_ENV -Append
 
       - name: Build
         shell: powershell
