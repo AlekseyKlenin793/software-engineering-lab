@@ -51,7 +51,9 @@ jobs:
       - name: NuGet Restore
         shell: powershell
         run: |
-          $packagesDir = Join-Path $env:RUNNER_TEMP "nuget"
+          $packagesDir = Join-Path `
+            $env:GITHUB_WORKSPACE `
+            "PartsUnlimited-aspnet45\packages"
 
           New-Item `
             -ItemType Directory `
@@ -66,8 +68,21 @@ jobs:
             exit $LASTEXITCODE
           }
 
-          "NUGET_PACKAGES_DIR=$packagesDir" |
-            Out-File $env:GITHUB_ENV -Append
+          $frameworkDll = Join-Path $packagesDir `
+            "MSTest.TestFramework.3.6.4\lib\net462\Microsoft.VisualStudio.TestPlatform.TestFramework.dll"
+
+          $adapterTargets = Join-Path $packagesDir `
+            "MSTest.TestAdapter.3.6.4\build\net462\MSTest.TestAdapter.targets"
+
+          if (!(Test-Path $frameworkDll)) {
+            throw "MSTest framework DLL was not restored: $frameworkDll"
+          }
+
+          if (!(Test-Path $adapterTargets)) {
+            throw "MSTest adapter targets were not restored: $adapterTargets"
+          }
+
+          Write-Host "MSTest packages restored successfully."
 
       - name: Build
         shell: powershell
