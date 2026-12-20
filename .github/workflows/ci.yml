@@ -75,6 +75,7 @@ jobs:
           msbuild "$env:SOLUTION_PATH" `
             /p:Configuration=$env:BUILD_CONFIGURATION `
             /p:Platform="Any CPU" `
+            /p:NUGET_PACKAGES_DIR="$env:NUGET_PACKAGES_DIR" `
             /m `
             /verbosity:minimal
 
