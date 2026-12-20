@@ -51,38 +51,17 @@ jobs:
       - name: NuGet Restore
         shell: powershell
         run: |
-          $packagesDir = Join-Path `
-            $env:GITHUB_WORKSPACE `
-            "PartsUnlimited-aspnet45\packages"
+          $packagesDir = Join-Path $env:RUNNER_TEMP "NuGetPackages"
 
-          New-Item `
-            -ItemType Directory `
-            -Path $packagesDir `
-            -Force | Out-Null
+          New-Item -ItemType Directory -Path $packagesDir -Force | Out-Null
 
           nuget restore "$env:SOLUTION_PATH" `
             -PackagesDirectory "$packagesDir" `
             -NonInteractive
 
           if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+            throw "NuGet restore failed with exit code $LASTEXITCODE"
           }
-
-          $frameworkDll = Join-Path $packagesDir `
-            "MSTest.TestFramework.3.6.4\lib\net462\Microsoft.VisualStudio.TestPlatform.TestFramework.dll"
-
-          $adapterTargets = Join-Path $packagesDir `
-            "MSTest.TestAdapter.3.6.4\build\net462\MSTest.TestAdapter.targets"
-
-          if (!(Test-Path $frameworkDll)) {
-            throw "MSTest framework DLL was not restored: $frameworkDll"
-          }
-
-          if (!(Test-Path $adapterTargets)) {
-            throw "MSTest adapter targets were not restored: $adapterTargets"
-          }
-
-          Write-Host "MSTest packages restored successfully."
 
       - name: Build
         shell: powershell
@@ -107,22 +86,14 @@ jobs:
             throw "vswhere.exe not found"
           }
 
-          $vsPath = & $vswhere -latest -products '*' -property installationPath
-
-          if (!$vsPath) {
-            throw "Visual Studio installation not found"
-          }
-
-          $vstest = Get-ChildItem `
-            -Path $vsPath `
-            -Filter vstest.console.exe `
-            -Recurse `
-            -File |
+          $testConsole = & $vswhere -latest -products * -find "**\vstest.console.exe" |
             Select-Object -First 1
 
-          if (!$vstest) {
+          if (!$testConsole -or !(Test-Path $testConsole)) {
             throw "vstest.console.exe not found. Install Visual Studio Test Tools."
           }
+
+          Write-Host "Using VSTest: $testConsole"
 
           $testAssembly = Join-Path `
             $env:GITHUB_WORKSPACE `
@@ -136,13 +107,13 @@ jobs:
 
           New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null
 
-          & $vstest.FullName `
+          & $testConsole `
             $testAssembly `
             "/Logger:trx;LogFileName=tests.trx" `
             "/ResultsDirectory:$resultsDir"
 
           if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+            throw "Unit tests failed with exit code $LASTEXITCODE"
           }
 
       - name: Upload build and test artifacts
