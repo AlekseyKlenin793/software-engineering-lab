@@ -61,22 +61,17 @@ jobs:
         shell: powershell
         run: |
           nuget restore "$env:SOLUTION_PATH"
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Сборка проекта
       - name: Build
         shell: powershell
         run: |
           msbuild "$env:SOLUTION_PATH" `
-            /p:Configuration=$env:BUILD_CONFIGURATION `
-            /p:Platform="$env:BUILD_PLATFORM" `
+            /p:Configuration=Release `
+            /p:Platform="Any CPU" `
             /m /verbosity:minimal
-
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Публикация результатов
       - name: Upload build artifacts
