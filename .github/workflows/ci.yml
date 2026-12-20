@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 env:
@@ -16,21 +15,17 @@ permissions:
 
 jobs:
   build:
-    name: Build ASP.NET
+    name: Build and Test ASP.NET
     runs-on: [self-hosted, Windows, X64, aspnet-framework]
-
     timeout-minutes: 30
 
     steps:
-      # Получение исходного кода
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Подготовка MSBuild
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      # Подготовка NuGet
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
@@ -39,16 +34,13 @@ jobs:
         run: |
           $solution = Get-ChildItem `
             -Path "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45" `
-            -Filter *.sln `
+            -Filter PartsUnlimited.sln `
             -Recurse `
             -File |
             Select-Object -First 1
 
           if (!$solution) {
-            Write-Host "Available project files:"
-            Get-ChildItem "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45" `
-              -Recurse -Include *.sln,*.csproj
-            throw "ASP.NET solution not found"
+            throw "PartsUnlimited.sln not found"
           }
 
           Write-Host "Found solution: $($solution.FullName)"
@@ -56,31 +48,75 @@ jobs:
           "SOLUTION_PATH=$($solution.FullName)" |
             Out-File $env:GITHUB_ENV -Append
 
-      # Восстановление зависимостей
       - name: NuGet Restore
         shell: powershell
         run: |
           nuget restore "$env:SOLUTION_PATH"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # Сборка проекта
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
       - name: Build
         shell: powershell
         run: |
           msbuild "$env:SOLUTION_PATH" `
-            /p:Configuration=Release `
+            /p:Configuration=$env:BUILD_CONFIGURATION `
             /p:Platform="Any CPU" `
-            /m /verbosity:minimal
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            /m `
+            /verbosity:minimal
 
-      # Публикация результатов
-      - name: Upload build artifacts
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Run unit tests
+        shell: powershell
+        run: |
+          $vsRoot = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools"
+
+          $vstest = Get-ChildItem `
+            -Path $vsRoot `
+            -Filter vstest.console.exe `
+            -Recurse `
+            -File |
+            Select-Object -First 1
+
+          if (!$vstest) {
+            throw "vstest.console.exe not found. Install Visual Studio Test Tools."
+          }
+
+          $testAssembly = Join-Path `
+            $env:GITHUB_WORKSPACE `
+            "PartsUnlimited-aspnet45\tests\PartsUnlimitedWebsite.Tests\bin\Release\PartsUnlimitedWebsite.Tests.dll"
+
+          if (!(Test-Path $testAssembly)) {
+            throw "Test assembly not found: $testAssembly"
+          }
+
+          $resultsDir = Join-Path $env:GITHUB_WORKSPACE "TestResults"
+
+          New-Item `
+            -ItemType Directory `
+            -Path $resultsDir `
+            -Force | Out-Null
+
+          & $vstest.FullName `
+            $testAssembly `
+            "/Logger:trx;LogFileName=tests.trx" `
+            "/ResultsDirectory:$resultsDir"
+
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload build and test artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aspnet-build-results
+          name: aspnet-build-and-test-results
           path: |
-            **/bin/Release/**
-            **/TestResults/**/*.trx
+            PartsUnlimited-aspnet45/**/bin/Release/**
+            TestResults/**/*.trx
           if-no-files-found: warn
           retention-days: 14
