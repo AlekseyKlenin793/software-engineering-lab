@@ -101,44 +101,28 @@ jobs:
       - name: Run unit tests
         shell: powershell
         run: |
-          # Получаем установленные экземпляры Visual Studio / Build Tools
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} `
-            "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 
           if (!(Test-Path $vswhere)) {
-            throw "vswhere.exe not found. Check Visual Studio Installer installation."
+            throw "vswhere.exe not found"
           }
 
-          $installations = & $vswhere -all -products '*' -property installationPath
+          $vsPath = & $vswhere -latest -products '*' -property installationPath
 
-          if (!$installations) {
-            throw "No Visual Studio or Build Tools installation found."
+          if (!$vsPath) {
+            throw "Visual Studio installation not found"
           }
 
-          $vstest = $null
-
-          foreach ($installation in $installations) {
-            Write-Host "Checking Visual Studio installation: $installation"
-
-            $candidate = Get-ChildItem `
-              -Path $installation `
-              -Filter vstest.console.exe `
-              -Recurse `
-              -File `
-              -ErrorAction SilentlyContinue |
-              Select-Object -First 1
-
-            if ($candidate) {
-              $vstest = $candidate
-              break
-            }
-          }
+          $vstest = Get-ChildItem `
+            -Path $vsPath `
+            -Filter vstest.console.exe `
+            -Recurse `
+            -File |
+            Select-Object -First 1
 
           if (!$vstest) {
             throw "vstest.console.exe not found. Install Visual Studio Test Tools."
           }
-
-          Write-Host "Using VSTest: $($vstest.FullName)"
 
           $testAssembly = Join-Path `
             $env:GITHUB_WORKSPACE `
@@ -150,10 +134,7 @@ jobs:
 
           $resultsDir = Join-Path $env:GITHUB_WORKSPACE "TestResults"
 
-          New-Item `
-            -ItemType Directory `
-            -Path $resultsDir `
-            -Force | Out-Null
+          New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null
 
           & $vstest.FullName `
             $testAssembly `
