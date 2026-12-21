@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+
+  pull_request:
+    branches:
+      - main
+
   workflow_dispatch:
 
 env:
@@ -20,63 +25,54 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # 1. Получение исходного кода
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 2. Подготовка MSBuild
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      # 3. Подготовка NuGet
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      - name: Find solution
-        shell: powershell
-        run: |
-          $solution = Get-ChildItem `
-            -Path "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45" `
-            -Filter PartsUnlimited.sln `
-            -Recurse `
-            -File |
-            Select-Object -First 1
-
-          if (!$solution) {
-            throw "PartsUnlimited.sln not found"
-          }
-
-          Write-Host "Found solution: $($solution.FullName)"
-
-          "SOLUTION_PATH=$($solution.FullName)" |
-            Out-File $env:GITHUB_ENV -Append
-
+      # 4. Восстановление зависимостей
       - name: NuGet Restore
         shell: powershell
         run: |
-          $packagesDir = Join-Path $env:RUNNER_TEMP "NuGetPackages"
+          $solution = "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45\PartsUnlimited.sln"
+          $packages = "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45\packages"
 
-          New-Item -ItemType Directory -Path $packagesDir -Force | Out-Null
+          if (!(Test-Path $solution)) {
+            throw "Solution not found: $solution"
+          }
 
-          nuget restore "$env:SOLUTION_PATH" `
-            -PackagesDirectory "$packagesDir" `
+          nuget restore "$solution" `
+            -PackagesDirectory "$packages" `
             -NonInteractive
 
           if ($LASTEXITCODE -ne 0) {
-            throw "NuGet restore failed with exit code $LASTEXITCODE"
+            throw "NuGet restore failed"
           }
 
+      # 5. Сборка решения
       - name: Build
         shell: powershell
         run: |
-          msbuild "$env:SOLUTION_PATH" `
+          $solution = "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45\PartsUnlimited.sln"
+
+          msbuild "$solution" `
             /p:Configuration=$env:BUILD_CONFIGURATION `
-            /p:Platform="Any CPU" `
-            /p:NUGET_PACKAGES_DIR="$env:NUGET_PACKAGES_DIR" `
+            /p:Platform="$env:BUILD_PLATFORM" `
             /m `
             /verbosity:minimal
 
           if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+            throw "Build failed"
           }
 
+      # 6. Запуск тестов
       - name: Run unit tests
         shell: powershell
         run: |
@@ -90,25 +86,32 @@ jobs:
             Select-Object -First 1
 
           if (!$testConsole -or !(Test-Path $testConsole)) {
-            throw "vstest.console.exe not found. Install Visual Studio Test Tools."
+            throw "vstest.console.exe not found"
           }
 
-          Write-Host "Using VSTest: $testConsole"
+          $testAssembly = "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45\tests\PartsUnlimitedWebsite.Tests\bin\Release\PartsUnlimitedWebsite.Tests.dll"
 
-          $testAssembly = Join-Path `
-            $env:GITHUB_WORKSPACE `
-            "PartsUnlimited-aspnet45\tests\PartsUnlimitedWebsite.Tests\bin\Release\PartsUnlimitedWebsite.Tests.dll"
+          $adapterPath = "$env:GITHUB_WORKSPACE\PartsUnlimited-aspnet45\packages\MSTest.TestAdapter.3.6.4\build\net462"
 
           if (!(Test-Path $testAssembly)) {
             throw "Test assembly not found: $testAssembly"
           }
 
-          $resultsDir = Join-Path $env:GITHUB_WORKSPACE "TestResults"
+          if (!(Test-Path $adapterPath)) {
+            throw "MSTest adapter not found: $adapterPath"
+          }
+
+          $resultsDir = "$env:GITHUB_WORKSPACE\TestResults"
 
           New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null
 
+          Write-Host "Using VSTest: $testConsole"
+          Write-Host "Using adapter: $adapterPath"
+          Write-Host "Testing assembly: $testAssembly"
+
           & $testConsole `
             $testAssembly `
+            "/TestAdapterPath:$adapterPath" `
             "/Logger:trx;LogFileName=tests.trx" `
             "/ResultsDirectory:$resultsDir"
 
@@ -116,6 +119,7 @@ jobs:
             throw "Unit tests failed with exit code $LASTEXITCODE"
           }
 
+      # 7. Публикация результатов
       - name: Upload build and test artifacts
         if: always()
         uses: actions/upload-artifact@v4
